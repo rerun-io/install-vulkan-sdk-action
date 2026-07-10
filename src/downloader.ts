@@ -9,7 +9,6 @@ import * as tc from '@actions/tool-cache' // https://github.com/actions/toolkit/
 import * as errors from './errors'
 import * as http from './http'
 import * as platform from './platform'
-import { compareFileSha } from './verify'
 import * as versions from './versions'
 import * as versionsVulkan from './versions_vulkan'
 
@@ -23,16 +22,16 @@ export async function getUrlVulkanSdk(version: string): Promise<string> {
   const platformName = platform.getPlatform() // For download urls see https://vulkan.lunarg.com/sdk/home
 
   // Windows:
-  // Latest Version:  https://sdk.lunarg.com/sdk/download/latest/windows/vulkan-sdk.exe
-  // Versionized:     https://sdk.lunarg.com/sdk/download/1.3.250.1/windows/VulkanSDK-1.3.250.1-Installer.exe
-  // Since 1.4.313.0: https://sdk.lunarg.com/sdk/download/1.4.313.0/windows/vulkansdk-windows-X64-1.4.313.0.exe
+  // Latest Version:  https://storage.googleapis.com/rerun-test-assets/vulkan/latest/windows/vulkan-sdk.exe
+  // Versionized:     https://storage.googleapis.com/rerun-test-assets/vulkan/1.3.250.1/windows/VulkanSDK-1.3.250.1-Installer.exe
+  // Since 1.4.313.0: https://storage.googleapis.com/rerun-test-assets/vulkan/1.4.313.0/windows/vulkansdk-windows-X64-1.4.313.0.exe
   //
   // Warm (Windows ARM64):
-  // Latest Version:  https://sdk.lunarg.com/sdk/download/latest/warm/vulkan_sdk.exe
-  // Versionized:     https://sdk.lunarg.com/sdk/download/1.4.304.0/warm/InstallVulkanARM64-1.4.304.0.exe
-  // Sicne 1.4.313.0: https://sdk.lunarg.com/sdk/download/1.4.313.0/warm/vulkansdk-windows-ARM64-1.4.313.0.exe
+  // Latest Version:  https://storage.googleapis.com/rerun-test-assets/vulkan/latest/warm/vulkan_sdk.exe
+  // Versionized:     https://storage.googleapis.com/rerun-test-assets/vulkan/1.4.304.0/warm/InstallVulkanARM64-1.4.304.0.exe
+  // Sicne 1.4.313.0: https://storage.googleapis.com/rerun-test-assets/vulkan/1.4.313.0/warm/vulkansdk-windows-ARM64-1.4.313.0.exe
 
-  const downloadBaseUrl = `https://sdk.lunarg.com/sdk/download/${version}/${platformName}`
+  const downloadBaseUrl = `https://storage.googleapis.com/rerun-test-assets/vulkan/${version}/${platformName}`
 
   let vulkanSdkUrl = ''
 
@@ -89,13 +88,13 @@ export async function getUrlVulkanSdk(version: string): Promise<string> {
  * Get download URL for Vulkan Runtime.
  *
  * Windows:
- * Latest Version:  https://sdk.lunarg.com/sdk/download/latest/windows/vulkan-runtime-components.zip
- * Versionized:     https://sdk.lunarg.com/sdk/download/1.3.250.1/windows/VulkanRT-1.3.250.1-Components.zip
+ * Latest Version:  https://storage.googleapis.com/rerun-test-assets/vulkan/latest/windows/vulkan-runtime-components.zip
+ * Versionized:     https://storage.googleapis.com/rerun-test-assets/vulkan/1.3.250.1/windows/VulkanRT-1.3.250.1-Components.zip
  *
  * Warm (Windows ARM64):
- * Latest Version:  https://sdk.lunarg.com/sdk/download/latest/warm/vulkan-runtime-components.zip
- * Normalized:      https://sdk.lunarg.com/sdk/download/1.4.304.0/warm/vulkan-runtime-components.zip
- * Versionized:     https://sdk.lunarg.com/sdk/download/1.4.304.0/warm/VulkanRT-ARM64-1.4.304.0-Installer.exe
+ * Latest Version:  https://storage.googleapis.com/rerun-test-assets/vulkan/latest/warm/vulkan-runtime-components.zip
+ * Normalized:      https://storage.googleapis.com/rerun-test-assets/vulkan/1.4.304.0/warm/vulkan-runtime-components.zip
+ * Versionized:     https://storage.googleapis.com/rerun-test-assets/vulkan/1.4.304.0/warm/VulkanRT-ARM64-1.4.304.0-Installer.exe
  *
  * @param {string} version - The runtime version to download.
  * @return {*}  {Promise<string>} Returns the download url.
@@ -113,12 +112,12 @@ export async function getUrlVulkanRuntime(version: string): Promise<string> {
     for (let attempt = 1; attempt <= 3; attempt++) {
       let vulkanRuntimeUrl = ''
       if (platformName === 'windows') {
-        // https://sdk.lunarg.com/sdk/download/1.3.250.1/windows/VulkanRT-1.3.250.1-Components.zip
-        vulkanRuntimeUrl = `https://sdk.lunarg.com/sdk/download/${currentVersion}/${platformName}/vulkan-runtime-components.zip`
+        // https://storage.googleapis.com/rerun-test-assets/vulkan/1.3.250.1/windows/VulkanRT-1.3.250.1-Components.zip
+        vulkanRuntimeUrl = `https://storage.googleapis.com/rerun-test-assets/vulkan/${currentVersion}/${platformName}/vulkan-runtime-components.zip`
       }
       if (platformName === 'warm') {
-        // https://sdk.lunarg.com/sdk/download/1.4.309.0/warm/VulkanRT-ARM64-1.4.309.0-Components.zip
-        vulkanRuntimeUrl = `https://sdk.lunarg.com/sdk/download/${currentVersion}/${platformName}/vulkan-runtime-components.zip`
+        // https://storage.googleapis.com/rerun-test-assets/vulkan/1.4.309.0/warm/VulkanRT-ARM64-1.4.309.0-Components.zip
+        vulkanRuntimeUrl = `https://storage.googleapis.com/rerun-test-assets/vulkan/${currentVersion}/${platformName}/vulkan-runtime-components.zip`
       }
       try {
         // isDownloadable throws, if the download is not available
@@ -160,14 +159,15 @@ export async function downloadVulkanSdk(version: string): Promise<string> {
   core.info(`✔️ Download completed successfully!`)
   core.info(`   File: ${sdkPath}`)
 
-  if (platform.IS_LINUX_ARM) {
-    core.info(`   Skipping SHA verification for custom ARM build.`)
-  } else {
-    // Use the URL to get the long form filename for SHA verification
-    const expectedSha = await fetchExpectedSha(version, path.basename(url))
-    const verified = await compareFileSha(sdkPath, expectedSha, true)
-    if (!verified) throw new Error(`SHA verification failed for installer: ${sdkPath}`)
-  }
+  // NOTE: Rerun serves SDK artifacts from a mirror, while upstream SHA metadata is fetched from LunarG.
+  // if (platform.IS_LINUX_ARM) {
+  //   core.info(`   Skipping SHA verification for custom ARM build.`)
+  // } else {
+  //   // Use the URL to get the long form filename for SHA verification
+  //   const expectedSha = await fetchExpectedSha(version, path.basename(url))
+  //   const verified = await compareFileSha(sdkPath, expectedSha, true)
+  //   if (!verified) throw new Error(`SHA verification failed for installer: ${sdkPath}`)
+  // }
 
   return sdkPath
 }

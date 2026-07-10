@@ -46,7 +46,7 @@ describe('downloader', () => {
     it('should download the Vulkan SDK and return the path', async () => {
       Object.defineProperty(platform, 'IS_WINDOWS', { value: false, configurable: true })
       const version = '1.3.250.1'
-      const url = `https://sdk.lunarg.com/sdk/download/${version}/windows/VulkanSDK-${version}-Installer.exe`
+      const url = `https://storage.googleapis.com/rerun-test-assets/vulkan/${version}/windows/VulkanSDK-${version}-Installer.exe`
       const expectedPath = `/tmp/VulkanSDK-Installer.exe`
 
       jest.spyOn(require('../src/downloader'), 'getUrlVulkanSdk').mockResolvedValue(url)
@@ -63,7 +63,7 @@ describe('downloader', () => {
     it('should download the Vulkan Runtime and return the path', async () => {
       Object.defineProperty(platform, 'IS_WINDOWS', { value: false, configurable: true })
       const version = '1.3.250.1'
-      const url = `https://sdk.lunarg.com/sdk/download/${version}/windows/vulkan-runtime-components.zip`
+      const url = `https://storage.googleapis.com/rerun-test-assets/vulkan/${version}/windows/vulkan-runtime-components.zip`
       const expectedPath = `/tmp/vulkan-runtime-components.zip`
 
       jest.spyOn(require('../src/downloader'), 'getUrlVulkanRuntime').mockResolvedValue(url)
@@ -81,12 +81,12 @@ describe('downloader', () => {
       Object.defineProperty(platform, 'IS_WINDOWS', { value: true, configurable: true })
 
       const version = '1.3.250.1'
-      const expectedUrl = `https://sdk.lunarg.com/sdk/download/${version}/windows/VulkanSDK-${version}-Installer.exe`
+      const expectedUrl = `https://storage.googleapis.com/rerun-test-assets/vulkan/${version}/windows/VulkanSDK-${version}-Installer.exe`
       const url = await getUrlVulkanSdk(version)
       expect(url).toBe(expectedUrl)
 
       const version2 = '1.4.313.0'
-      const expectedUrl2 = `https://sdk.lunarg.com/sdk/download/${version2}/windows/vulkansdk-windows-X64-${version2}.exe`
+      const expectedUrl2 = `https://storage.googleapis.com/rerun-test-assets/vulkan/${version2}/windows/vulkansdk-windows-X64-${version2}.exe`
       const url2 = await getUrlVulkanSdk(version2)
       expect(url2).toBe(expectedUrl2)
     })
@@ -97,12 +97,12 @@ describe('downloader', () => {
       Object.defineProperty(platform, 'IS_WINDOWS_ARM', { value: true, configurable: true })
 
       const version = '1.3.290.0' // 1.3.290.0 23-07-2024 is first release for Windows ARM
-      const expectedUrl = `https://sdk.lunarg.com/sdk/download/${version}/windows/InstallVulkanARM64-${version}.exe`
+      const expectedUrl = `https://storage.googleapis.com/rerun-test-assets/vulkan/${version}/windows/InstallVulkanARM64-${version}.exe`
       const url = await getUrlVulkanSdk(version)
       expect(url).toBe(expectedUrl)
 
       const version2 = '1.4.313.0' // 1.4.313.0 06-05-2025 filename changed
-      const expectedUrl2 = `https://sdk.lunarg.com/sdk/download/${version2}/windows/vulkansdk-windows-ARM64-${version2}.exe`
+      const expectedUrl2 = `https://storage.googleapis.com/rerun-test-assets/vulkan/${version2}/windows/vulkansdk-windows-ARM64-${version2}.exe`
       const url2 = await getUrlVulkanSdk(version2)
       expect(url2).toBe(expectedUrl2)
     })
@@ -115,7 +115,7 @@ describe('downloader', () => {
       Object.defineProperty(platform, 'IS_LINUX', { value: true, configurable: true })
 
       const version = '1.3.250.1'
-      const expectedUrl = `https://sdk.lunarg.com/sdk/download/${version}/linux/vulkansdk-linux-x86_64-${version}.tar.gz`
+      const expectedUrl = `https://storage.googleapis.com/rerun-test-assets/vulkan/${version}/linux/vulkansdk-linux-x86_64-${version}.tar.gz`
 
       const url = await getUrlVulkanSdk(version)
       expect(url).toBe(expectedUrl)
@@ -129,7 +129,7 @@ describe('downloader', () => {
       Object.defineProperty(platform, 'IS_MAC', { value: true, configurable: true })
 
       const version = '1.3.290.0'
-      const expectedUrl = `https://sdk.lunarg.com/sdk/download/${version}/mac/vulkansdk-macos-${version}.dmg`
+      const expectedUrl = `https://storage.googleapis.com/rerun-test-assets/vulkan/${version}/mac/vulkansdk-macos-${version}.dmg`
 
       const url = await getUrlVulkanSdk(version)
       expect(url).toBe(expectedUrl)
@@ -171,7 +171,7 @@ describe('downloader', () => {
       Object.defineProperty(platform, 'IS_LINUX', { value: true, configurable: true })
 
       const version = '1.3.250.2'
-      const expectedUrl = `https://sdk.lunarg.com/sdk/download/${version}/linux/vulkansdk-linux-x86_64-${version}.tar.xz`
+      const expectedUrl = `https://storage.googleapis.com/rerun-test-assets/vulkan/${version}/linux/vulkansdk-linux-x86_64-${version}.tar.xz`
 
       const url = await getUrlVulkanSdk(version)
       expect(url).toBe(expectedUrl)
@@ -185,7 +185,7 @@ describe('downloader', () => {
       Object.defineProperty(platform, 'IS_MAC', { value: true, configurable: true })
 
       const version = '1.3.290.1'
-      const expectedUrl = `https://sdk.lunarg.com/sdk/download/${version}/mac/vulkansdk-macos-${version}.zip`
+      const expectedUrl = `https://storage.googleapis.com/rerun-test-assets/vulkan/${version}/mac/vulkansdk-macos-${version}.zip`
 
       const url = await getUrlVulkanSdk(version)
       expect(url).toBe(expectedUrl)
@@ -201,7 +201,7 @@ describe('downloader', () => {
       Object.defineProperty(platform, 'IS_WINDOWS', { value: true, configurable: true })
       ;(platform.getPlatform as jest.Mock).mockReturnValue('windows')
       const version = '1.3.250.1'
-      const expectedUrl = `https://sdk.lunarg.com/sdk/download/${version}/windows/vulkan-runtime-components.zip`
+      const expectedUrl = `https://storage.googleapis.com/rerun-test-assets/vulkan/${version}/windows/vulkan-runtime-components.zip`
       ;(versionsVulkan.getAvailableVersions as jest.Mock).mockResolvedValue({ versions: [version] })
       ;(http.isDownloadable as jest.Mock).mockResolvedValue(true)
 
@@ -213,7 +213,7 @@ describe('downloader', () => {
       Object.defineProperty(platform, 'IS_WINDOWS_ARM', { value: true, configurable: true })
       ;(platform.getPlatform as jest.Mock).mockReturnValue('warm')
       const version = '1.4.309.0'
-      const expectedUrl = `https://sdk.lunarg.com/sdk/download/${version}/warm/vulkan-runtime-components.zip`
+      const expectedUrl = `https://storage.googleapis.com/rerun-test-assets/vulkan/${version}/warm/vulkan-runtime-components.zip`
       ;(versionsVulkan.getAvailableVersions as jest.Mock).mockResolvedValue({ versions: [version] })
       ;(http.isDownloadable as jest.Mock).mockResolvedValue(true)
 
@@ -235,7 +235,7 @@ describe('downloader', () => {
       ;(platform.getPlatform as jest.Mock).mockReturnValue('windows')
       const version = '1.3.239.0'
       const lowerVersion = '1.3.236.0'
-      const expectedUrl = `https://sdk.lunarg.com/sdk/download/${lowerVersion}/windows/vulkan-runtime-components.zip`
+      const expectedUrl = `https://storage.googleapis.com/rerun-test-assets/vulkan/${lowerVersion}/windows/vulkan-runtime-components.zip`
       ;(versionsVulkan.getAvailableVersions as jest.Mock).mockResolvedValue({ versions: [version, lowerVersion] })
       ;(http.isDownloadable as jest.Mock).mockRejectedValueOnce(new Error('Not downloadable'))
       ;(http.isDownloadable as jest.Mock).mockResolvedValue(true)
