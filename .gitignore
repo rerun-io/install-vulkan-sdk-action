@@ -2,7 +2,6 @@
 node_modules
 
 # Ignore built ts files
-tests/*
 lib/*
 
 # temp folder
@@ -16,3 +15,15 @@ third-party/
 Thumbs.db
 
 coverage
+
+# IDE config
+.idea/
+
+# NPM audit report
+audit.json
+
+# Integration test build folder
+build/
+
+# Source maps (they are not needed by Github Action users)
+dist/*.map
