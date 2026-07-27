@@ -1,19 +1,18 @@
-/*---------------------------------------------------------------------------------------------
- *  SPDX-FileCopyrightText: 2021-2025 Jens A. Koch
+/*-----------------------------------------------------------------------------
+ *  SPDX-FileCopyrightText: 2021-2026 Jens A. Koch
  *  SPDX-License-Identifier: MIT
- *--------------------------------------------------------------------------------------------*/
+ *----------------------------------------------------------------------------*/
 
-import * as core from '@actions/core'
-import * as tc from '@actions/tool-cache'
 import { execSync } from 'node:child_process'
 import * as fs from 'node:fs'
 import * as path from 'node:path'
+import * as core from '@actions/core'
+import * as archive from './archive'
 import * as platform from './platform'
 
 /**
  * Install the Vulkan SDK.
  *
- * @export
  * @param {string} sdk_path - Path to the Vulkan SDK installer executable.
  * @param {string} destination - Installation destination path.
  * @param {string} version - Vulkan SDK version.
@@ -37,14 +36,15 @@ export async function installVulkanSdk(
     // handle version dependend installation procedure change (dmg/zip)
     if (version <= '1.3.290.0') {
       // the sdk is a .dmg
-      installPath = await installVulkanSdkMacDmg(sdkPath, versionizedDestinationPath, optionalComponents)
+      installPath = await installVulkanSdkMacDmg(sdkPath, versionizedDestinationPath, version, optionalComponents)
     } else {
       // the sdk is a .zip
-      installPath = await installVulkanSdkMacZip(sdkPath, versionizedDestinationPath, optionalComponents)
+      installPath = await installVulkanSdkMacZip(sdkPath, versionizedDestinationPath, version, optionalComponents)
     }
   } else if (platform.IS_LINUX || platform.IS_LINUX_ARM) {
     // the archive extracts a "1.3.250.1" top-level dir
     installPath = await installVulkanSdkLinux(sdkPath, destination, optionalComponents)
+    ensureVulkanLoaderSymlinks(installPath, version)
   } else if (platform.IS_WINDOWS || platform.IS_WINDOWS_ARM) {
     installPath = await installVulkanSdkWindows(sdkPath, versionizedDestinationPath, optionalComponents)
   }
@@ -57,7 +57,6 @@ export async function installVulkanSdk(
 /**
  * Install the Vulkan SDK on a Linux system.
  *
- * @export
  * @param {string} sdk_path - Path to the Vulkan SDK installer executable.
  * @param {string} destination - Installation destination path.
  * @param {string[]} optional_components - Array of optional components to install.
@@ -68,9 +67,60 @@ export async function installVulkanSdkLinux(
   destination: string,
   optionalComponents: string[]
 ): Promise<string> {
-  const installPath = await extractArchive(sdkPath, destination)
+  optionalComponents = [] // no optional components on linux
+
+  const installPath = await archive.extract(sdkPath, destination)
 
   return installPath
+}
+
+/**
+ * Ensure symlinks for the VulkanLoader library are present.
+ *
+ * Starting from Vulkan SDK 1.4.350.0, the Linux packaging moves the loader
+ * library under lib/VulkanLoader/lib/. This creates symlinks in the expected
+ * location (lib/) so that CMake's FindVulkan module can find the library.
+ *
+ * @param {string} installPath - The installation path of the Vulkan SDK.
+ * @param {string} version - The Vulkan SDK version.
+ */
+export function ensureVulkanLoaderSymlinks(installPath: string, version: string): void {
+  if (!(platform.IS_LINUX || platform.IS_LINUX_ARM)) return
+  if (version < '1.4.350.0') return
+
+  const sdkArchPath = getVulkanSdkPath(installPath, version)
+  const sdkLibDir = path.join(sdkArchPath, 'lib')
+  const vulkanLoaderLibDir = path.join(sdkLibDir, 'VulkanLoader', 'lib')
+
+  if (!fs.existsSync(vulkanLoaderLibDir)) {
+    core.warning(`VulkanLoader/lib directory not found at ${vulkanLoaderLibDir}. Symlinks not created.`)
+    return
+  }
+
+  core.info(`🔗 Creating VulkanLoader lib symlinks in ${sdkLibDir}`)
+
+  // Create libvulkan.so.1 -> VulkanLoader/lib/libvulkan.so.1 (runtime symlink)
+  const so1Link = path.join(sdkLibDir, 'libvulkan.so.1')
+  createSymlink('VulkanLoader/lib/libvulkan.so.1', so1Link)
+
+  // Create libvulkan.so -> libvulkan.so.1 (development symlink)
+  const soLink = path.join(sdkLibDir, 'libvulkan.so')
+  createSymlink('libvulkan.so.1', soLink)
+}
+
+/**
+ * Create a symlink, removing any existing file/symlink at the target path first.
+ *
+ * @param {string} target - The symlink target (relative or absolute path).
+ * @param {string} linkPath - The path where the symlink will be created.
+ */
+function createSymlink(target: string, linkPath: string): void {
+  try {
+    fs.unlinkSync(linkPath)
+  } catch {
+    // Path does not exist, that's fine
+  }
+  fs.symlinkSync(target, linkPath, 'file')
 }
 
 /**
@@ -78,18 +128,20 @@ export async function installVulkanSdkLinux(
  *
  * https://vulkan.lunarg.com/doc/sdk/1.4.304.0/mac/getting_started.html
  *
+ * package type changed (dmg to zip)
  * vulkan sdk was packaged as a .dmg (disk image) up to version 1.3.290.0.
  * vulkan sdk is packaged as a .zip since version 1.3.296.0.
  *
- * @export
  * @param {string} sdk_path - Path to the Vulkan SDK installer executable.
  * @param {string} destination - Installation destination path.
+ * @param {string} version - Vulkan SDK version.
  * @param {string[]} optional_components - Array of optional components to install.
  * @return {*}  {Promise<string>} - Installation path.
  */
 export async function installVulkanSdkMacDmg(
   sdkPath: string,
   destination: string,
+  version: string,
   optionalComponents: string[]
 ): Promise<string> {
   // mount the dmg (disk image)
@@ -116,7 +168,9 @@ export async function installVulkanSdkMacDmg(
   ]
   const installerArgs = cmdArgs.join(' ')
 
-  const runAsAdminCmd = `sudo /Volumes/vulkan-sdk/InstallVulkan.app/Contents/MacOS/InstallVulkan ${installerArgs}`
+  const installer = getInstallerNameMac(version)
+
+  const runAsAdminCmd = `sudo /Volumes/vulkan-sdk/${installer} ${installerArgs}`
 
   core.debug(`Command: ${runAsAdminCmd}`)
 
@@ -147,20 +201,21 @@ export async function installVulkanSdkMacDmg(
  * vulkan sdk was packaged as a .dmg (disk image) up to version 1.3.290.0.
  * vulkan sdk is packaged as a .zip since version 1.3.296.0.
  *
- * @export
  * @param {string} sdk_path - Path to the Vulkan SDK installer executable.
  * @param {string} destination - Installation destination path.
+ * @param {string} version - Vulkan SDK version.
  * @param {string[]} optional_components - Array of optional components to install.
  * @return {*}  {Promise<string>} - Installation path.
  */
 export async function installVulkanSdkMacZip(
   sdkPath: string,
   destination: string,
+  version: string,
   optionalComponents: string[]
 ): Promise<string> {
   // vulkan sdk is packaged as a .zip since version 1.3.296.0
   // extract the zip archive to /tmp
-  await extractArchive(sdkPath, platform.TEMP_DIR)
+  await archive.extract(sdkPath, platform.TEMP_DIR)
 
   // The full CLI command looks like:
   // sudo ./InstallVulkan.app/Contents/MacOS/InstallVulkan --root "installation path" --accept-licenses --default-answer --confirm-command install
@@ -175,7 +230,9 @@ export async function installVulkanSdkMacZip(
   ]
   const installerArgs = cmdArgs.join(' ')
 
-  const runAsAdminCmd = `sudo ${platform.TEMP_DIR}/InstallVulkan.app/Contents/MacOS/InstallVulkan ${installerArgs}`
+  const installer = getInstallerNameMac(version)
+
+  const runAsAdminCmd = `sudo ${platform.TEMP_DIR}/${installer} ${installerArgs}`
 
   core.debug(`Command: ${runAsAdminCmd}`)
 
@@ -196,12 +253,35 @@ export async function installVulkanSdkMacZip(
 }
 
 /**
+ * Get the installer name for the Vulkan SDK on MacOS.
+ * The installer name is version dependent.
+ *
+ * The app name changed from an unversionised to versionised.
+ * - up to version 1.4.304.0: "/InstallVulkan.app/Contents/MacOS/InstallVulkan"
+ * - since version 1.4.304.1: "/InstallVulkan-${version}.app/Contents/MacOS/InstallVulkan-${version}"
+ * - since version 1.4.313.0: "/vulkansdk-macOS-${version}.app/Contents/MacOS/vulkansdk-macOS-${version}"
+ *
+ * @param {string} version - The version of the Vulkan SDK.
+ * @return {*}  {string} - The installer name.
+ */
+function getInstallerNameMac(version: string): string {
+  let installer = ''
+  if (version <= '1.4.304.0') {
+    installer = `InstallVulkan.app/Contents/MacOS/InstallVulkan`
+  } else if (version >= '1.4.304.1' && version < '1.4.313.0') {
+    installer = `InstallVulkan-${version}.app/Contents/MacOS/InstallVulkan-${version}`
+  } else if (version >= '1.4.313.0') {
+    installer = `vulkansdk-macOS-${version}.app/Contents/MacOS/vulkansdk-macOS-${version}`
+  }
+  return installer
+}
+
+/**
  * Install the Vulkan SDK on a Windows system.
  *
- * @export
- * @param {string} sdk_path- Path to the Vulkan SDK installer executable.
+ * @param {string} sdkPath- Path to the Vulkan SDK installer executable.
  * @param {string} destination - Installation destination path.
- * @param {string[]} optional_components - Array of optional components to install.
+ * @param {string[]} optionalComponents - Array of optional components to install.
  * @return {*}  {Promise<string>} - Installation path.
  */
 export async function installVulkanSdkWindows(
@@ -260,7 +340,6 @@ export async function installVulkanSdkWindows(
 /**
  * Install the Vulkan Runtime
  *
- * @export
  * @param {string} runtime_path
  * @param {string} destination
  * @param {string} version
@@ -276,9 +355,10 @@ export async function installVulkanRuntime(runtimePath: string, destination: str
    Goal is to have: C:\VulkanSDK\runtime\x64\vulkan-1.dll
   */
   core.info(`📦 Extracting Vulkan Runtime (➔ vulkan-1.dll) ...`)
+
   // install into temp
   const tempInstallPath = path.normalize(`${platform.TEMP_DIR}/vulkan-runtime`) // C:\Users\RUNNER~1\AppData\Local\Temp\vulkan-runtime
-  await extractArchive(runtimePath, tempInstallPath)
+  await archive.extract(runtimePath, tempInstallPath)
   await wait(3000) // wait/block for 3sec for files to arrive. ugly hack.
   // copy from temp to destination
   const topLevelFolder = fs.readdirSync(tempInstallPath)[0] // VulkanRT-1.3.250.1-Components
@@ -291,55 +371,77 @@ export async function installVulkanRuntime(runtimePath: string, destination: str
 }
 
 /**
- * Extracts an archive file to a specified destination based on the platform and file type.
+ * Install the Vulkan Runtime using the SDK installer.
+ * The runtime has been bundled with the SDK since version 1.4.313.1.
+ * The Vulkan Runtime installer (VulkanRT.exe) is run as part of the SDK installation.
+ * It installs the runtime files into the system directories.
+ * We copy them back into the SDK installation directory.
  *
- * @param {string} file - The path to the archive file to be extracted.
- * @param {string} destination - The destination directory where the archive contents will be extracted.
- * @return {*}  {Promise<string>} A Promise that resolves to the destination directory path after extraction.
+ * The Vulkan RT installer "VulkanSDK\helper\VulkanRT.exe" installs the following files:
+ * 1. log and license into C:\Program Files\VulkanRT
+ * 2. x86 components into
+ *    - C:\WINDOWS\system32\vulkan-1.dll
+ *    - C:\WINDOWS\system32\vulkaninfo.exe
+ * 3. x64 components into
+ *    - C:\WINDOWS\SysWOW64\vulkan-1.dll
+ *    - C:\WINDOWS\SysWOW64\vulkaninfo.exe
+ *
+ * The goal is to place the runtime back in the "runtime" folder under the SDK path:
+ *   - C:\VulkanSDK\1.2.3.4\runtime\x64\vulkan-1.dll
+ *   - C:\VulkanSDK\1.2.3.4\runtime\x64\vulkaninfo.exe
+ *
+ * @param {string} destination
+ * @return {*}  {string} - The installation path of the Vulkan Runtime.
  */
-async function extractArchive(file: string, destination: string): Promise<string> {
-  const flags: string[] = []
+export function installVulkanRuntimeFromSdk(destination: string): string {
+  core.info(`📦 Placing Vulkan Runtime into the SDK folder...`)
 
-  let extract: (
-    file: string,
-    destination: string,
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    flags: string[]
-  ) => Promise<string> = (file, destination, flags) => {
-    throw new Error('Extraction function is not properly assigned.')
-  }
+  // origin
+  const x86RtSystemPath = path.normalize(`C:/WINDOWS/system32/`) // the x64 path on Windows
+  const x64RtSystemPath = path.normalize(`C:/WINDOWS/SysWOW64/`) // the x86 path on Windows, https://en.wikipedia.org/wiki/WoW64
 
-  if (platform.IS_WINDOWS || platform.IS_WINDOWS_ARM) {
-    if (file.endsWith('.exe')) {
-      // No extraction needed for .exe files
-      return destination
-    } else if (file.endsWith('.zip')) {
-      extract = (file, destination) => tc.extractZip(file, destination)
-    } else if (file.endsWith('.7z')) {
-      extract = (file, destination) => tc.extract7z(file, destination)
-    }
-  } else if (platform.IS_MAC) {
-    if (file.endsWith('.zip')) {
-      extract = (file, destination) => tc.extractZip(file, destination)
-    } else if (file.endsWith('.dmg')) {
-      // No extraction needed for .dmg files, we just mount them
-      return destination
-    }
-  } else if (platform.IS_LINUX || platform.IS_LINUX_ARM) {
-    if (file.endsWith('.tar.gz')) {
-      // extractTar defaults to 'xz' (extracting gzipped tars).
-      extract = (file, destination) => tc.extractTar(file, destination)
-    } else if (file.endsWith('.tar.xz')) {
-      // https://www.man7.org/linux/man-pages/man1/tar.1.html
-      // -J or --xz = filter archive through xz
-      // -x for extract
-      // note: ".tar.bz2" is "-xj"
-      flags.push('-xJ')
-      extract = (file, destination, flags) => tc.extractTar(file, destination, flags)
+  // target
+  const installPath = path.normalize(`${destination}/runtime`) // C:\VulkanSDK\1.3.250.1\runtime
+  const x86RtInstallPath = path.join(installPath, 'x86') // C:\VulkanSDK\1.3.250.1\runtime\x86
+  const x64RtInstallPath = path.join(installPath, 'x64') // C:\VulkanSDK\1.3.250.1\runtime\x64
+
+  // closure to create the install path if not existing
+  const createInstallPath = (arch: string) => {
+    const archInstallPath = path.join(installPath, arch)
+    if (!fs.existsSync(archInstallPath)) {
+      fs.mkdirSync(archInstallPath, { recursive: true })
     }
   }
 
-  return await extract(file, destination, flags)
+  // copy the installed runtime files back into the SDK installation directory
+  if (fs.existsSync(`${x64RtSystemPath}vulkan-1.dll`)) {
+    core.info(`   Copying x86 runtime files to SDK path (SysWOW64 -> runtime/x86)`)
+    createInstallPath('x86')
+    fs.copyFileSync(`${x64RtSystemPath}vulkan-1.dll`, path.normalize(`${x86RtInstallPath}/vulkan-1.dll`))
+    if (fs.existsSync(`${x64RtSystemPath}vulkaninfo.exe`)) {
+      fs.copyFileSync(`${x64RtSystemPath}vulkaninfo.exe`, path.normalize(`${x86RtInstallPath}/vulkaninfo.exe`))
+    }
+    if (fs.existsSync(`${x64RtSystemPath}vulkaninfosdk.exe`)) {
+      fs.copyFileSync(`${x64RtSystemPath}vulkaninfosdk.exe`, path.normalize(`${x86RtInstallPath}/vulkaninfosdk.exe`))
+    }
+  } else {
+    core.warning(`   No x86 runtime files found in ${x64RtSystemPath}. Skipping copy.`)
+  }
+  if (fs.existsSync(`${x86RtSystemPath}vulkan-1.dll`)) {
+    core.info(`   Copying x64 runtime files to SDK path (system32 -> runtime/x64)`)
+    createInstallPath('x64')
+    fs.copyFileSync(`${x86RtSystemPath}vulkan-1.dll`, path.normalize(`${x64RtInstallPath}/vulkan-1.dll`))
+    if (fs.existsSync(`${x86RtSystemPath}vulkaninfo.exe`)) {
+      fs.copyFileSync(`${x86RtSystemPath}vulkaninfo.exe`, path.normalize(`${x64RtInstallPath}/vulkaninfo.exe`))
+    }
+    if (fs.existsSync(`${x86RtSystemPath}vulkaninfosdk.exe`)) {
+      fs.copyFileSync(`${x86RtSystemPath}vulkaninfosdk.exe`, path.normalize(`${x64RtInstallPath}/vulkaninfosdk.exe`))
+    }
+  } else {
+    core.warning(`   No x64 runtime files found in ${x86RtSystemPath}. Skipping copy.`)
+  }
+  core.info(`   Installed into folder: ${installPath}`)
+  return installPath
 }
 
 /**
@@ -353,7 +455,6 @@ async function extractArchive(file: string, destination: string): Promise<string
  *
  * @param {string} sdk_install_path - The installation path of the Vulkan SDK, e.g. "C:\VulkanSDK\1.2.3.4\x86_64".
  * @return {*}  {string}
- * @export
  */
 export function getVulkanInfoPath(sdkInstallPath: string): string {
   if (platform.IS_WINDOWS || platform.IS_WINDOWS_ARM) {
@@ -380,7 +481,6 @@ export function getVulkanInfoPath(sdkInstallPath: string): string {
  * @param {string} sdk_path - The installation path of the Vulkan SDK, e.g. "C:\VulkanSDK\
  * @param {string} version - The version of the Vulkan SDK
  * @return {*}  {string}
- * @export
  */
 export function getVulkanSdkPath(sdkPath: string, version: string): string {
   // let install_path be a versionized path to the SDK
@@ -416,7 +516,6 @@ export function getVulkanSdkPath(sdkPath: string, version: string): string {
  *
  * The verification is done by checking the existence of the "vulkaninfo" executable.
  *
- * @export
  * @param {string} sdk_install_path - The installation path of the Vulkan SDK, e.g. "C:\VulkanSDK\1.3.250.1\x86_x64".
  * @return {*}  {boolean}
  */
@@ -428,47 +527,21 @@ export function verifyInstallationOfSdk(sdkInstallPath: string): boolean {
 }
 
 /**
- * Run the vulkaninfo command.
- *
- * Runs the "vulkaninfo --summary" command, if it exists.
- * and log the output in a collapsible section in the workflow logs.
- *
- * @param {string} vulkanInfoPath - The path to the "vulkaninfo" executable.
- */
-export function runVulkanInfo(vulkanInfoPath: string): void {
-  if (fs.existsSync(vulkanInfoPath)) {
-    core.startGroup(`Vulkan Info Summary`)
-    const runVulkanInfoCmd = `${vulkanInfoPath} --summary`
-    try {
-      const stdout: string = execSync(runVulkanInfoCmd).toString().trim()
-      process.stdout.write(stdout)
-    } catch (error) {
-      if (error instanceof Error) {
-        core.error(error.message)
-      } else {
-        core.error('An unknown error occurred while running vulkaninfo.')
-      }
-    }
-    core.endGroup()
-  } else {
-    core.warning(`vulkaninfo executable not found at path: ${vulkanInfoPath}`)
-  }
-}
-
-/**
  * Verify the installation of the Vulkan Runtime.
  *
- * @export
- * @param {string} sdk_install_path - The installation path of the Vulkan SDK, e.g. "C:\VulkanSDK\1.3.250.1".
+ * @param {string} sdkRuntimePath - Path to the runtime folder, e.g. "C:\VulkanSDK\1.3.250.1\runtime".
  * @return {*}  {boolean}
  */
-export function verifyInstallationOfRuntime(sdkInstallPath: string): boolean {
-  let r = false
-  if (platform.IS_WINDOWS || platform.IS_WINDOWS_ARM) {
-    const file = `${sdkInstallPath}/runtime/x64/vulkan-1.dll`
-    r = fs.existsSync(file)
+export function verifyInstallationOfRuntime(sdkRuntimePath: string): boolean {
+  if (!(platform.IS_WINDOWS || platform.IS_WINDOWS_ARM)) return false
+  const basePath = path.normalize(`${sdkRuntimePath}/x64`)
+  const requiredFiles = ['vulkan-1.dll', 'vulkaninfo.exe']
+  for (const file of requiredFiles) {
+    if (!fs.existsSync(path.join(basePath, file))) {
+      return false
+    }
   }
-  return r
+  return true
 }
 
 /**
@@ -477,7 +550,6 @@ export function verifyInstallationOfRuntime(sdkInstallPath: string): boolean {
  * It removes superflous files given the CI context this action runs in,
  * e.g. removing demos and removing the maintainance-tool.exe.
  *
- * @export
  * @param {string} sdk_install_path - The installation path of the Vulkan SDK, e.g. "C:\VulkanSDK\1.3.250.1".
  */
 export function stripdownInstallationOfSdk(sdkInstallPath: string): void {
@@ -539,7 +611,7 @@ function deleteFilesInFolder(folder: string): void {
   for (const file of fs.readdirSync(folder)) {
     const filePath = path.join(folder, file)
     if (fs.statSync(filePath).isDirectory()) {
-      // biome-ignore lint/correctness/noUnnecessaryContinue: If subdirectory, skip it
+      // biome-ignore lint: If subdirectory, skip it
       continue
     } else {
       // If file, delete it

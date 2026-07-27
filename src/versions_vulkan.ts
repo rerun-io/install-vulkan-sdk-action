@@ -1,11 +1,12 @@
-/*---------------------------------------------------------------------------------------------
- *  SPDX-FileCopyrightText: 2021-2025 Jens A. Koch
+/*-----------------------------------------------------------------------------
+ *  SPDX-FileCopyrightText: 2021-2026 Jens A. Koch
  *  SPDX-License-Identifier: MIT
- *--------------------------------------------------------------------------------------------*/
+ *----------------------------------------------------------------------------*/
 
 import * as core from '@actions/core'
 import * as http from './http'
 import * as platform from './platform'
+import * as versions from './versions'
 
 // Vulkan SDK Version Query and Download API
 // https://vulkan.lunarg.com/content/view/latest-sdk-version-api
@@ -43,9 +44,9 @@ interface LatestVersionResponse {
  *
  * Example:
  * ```json
- * ["1.4.304.0","1.3.296.0","1.3.290.0","1.3.283.0","1.3.280.1","1.3.280.0",
- *  "1.3.275.0","1.3.268.1","1.3.268.0","1.3.261.1","1.3.250.1","1.3.243.0",
- *  "1.3.239.0","1.3.236.0"]
+ * ["1.4.328.1","1.4.321.1","1.4.321.0","1.4.313.2","1.4.313.1","1.4.313.0",
+ * "1.4.309.0","1.4.304.1","1.4.304.0","1.3.296.0","1.3.290.0","1.3.283.0",
+ * "1.3.280.1","1.3.280.0","1.3.275.0","1.3.268.1","1.3.268.0"]
  * ```
  *
  * @interface AvailableVersions
@@ -61,17 +62,16 @@ interface AvailableVersions {
  *
  * @see AvailableVersions
  *
- * @export
  * @return {*}  {(Promise<AvailableVersions | null>)}
  */
 export const getAvailableVersions = async (): Promise<AvailableVersions | null> => {
   const platformName = platform.getPlatform()
   const url = `https://vulkan.lunarg.com/sdk/versions/${platformName}.json`
-  const response = await http.client.getJson<AvailableVersions>(url)
+  const response = await http.client.getJson<string[]>(url)
   if (!response.result) {
     throw new Error(`Unable to retrieve the list of all available VULKAN SDK versions from '${url}'`)
   }
-  return response.result
+  return { versions: response.result }
 }
 
 /**
@@ -79,7 +79,6 @@ export const getAvailableVersions = async (): Promise<AvailableVersions | null> 
  *
  * @see LatestVersionResponse
  *
- * @export
  * @return {*}  {(Promise<LatestVersionResponse | null>)}
  */
 export const getLatestVersions = async (): Promise<LatestVersionResponse | null> => {
@@ -100,7 +99,7 @@ export const getLatestVersions = async (): Promise<LatestVersionResponse | null>
  * @param {LatestVersionResponse} latestVersion
  * @return {*}  {string}
  */
-function getLatestVersionForPlatform(latestVersion: LatestVersionResponse): string {
+export function getLatestVersionForPlatform(latestVersion: LatestVersionResponse): string {
   if (platform.IS_WINDOWS) {
     return latestVersion.windows
   }
@@ -125,7 +124,6 @@ function getLatestVersionForPlatform(latestVersion: LatestVersionResponse): stri
  *    a) a manually passed in version (pass-through)
  * or b) the automatically resolved latest version for the platform.
  *
- * @export
  * @param {string} version
  * @return {*}  {Promise<string>}
  */
@@ -147,4 +145,42 @@ export async function resolveVersion(version: string): Promise<string> {
     }
   }
   return versionToDownload
+}
+
+/**
+ * Get the next lower version from the available versions list.
+ *
+ * It uses getAvailableVersions() to retrieve the version list.
+ * The raw JSON is an array sorted in descending order.
+ * If the current version is not found or is already the lowest,
+ * return the same version.
+ *
+ * @param {string} version - The current version.
+ * @param {string[]} allVersions - The list of all available versions.
+ * @return {*}  {Promise<string>} The next lower version.
+ */
+export async function getLowerVersion(version: string, allVersions: string[]): Promise<string> {
+  // satisfy the "require-await" lint rule without changing behavior
+  await Promise.resolve()
+
+  if (!allVersions || allVersions.length === 0) {
+    return Promise.reject(new Error('versions list is empty'))
+  }
+  const sortedVersions = allVersions.sort((a, b) => versions.compare(b, a))
+
+  // Find the index of the given version
+  const index = sortedVersions.indexOf(version)
+
+  // If version not found, return the current version
+  if (index === -1) {
+    return version
+  }
+
+  // If it's the last version in the sorted array (lowest version), return it
+  if (index === sortedVersions.length - 1) {
+    return version
+  }
+
+  // Return the next lower version in the array
+  return sortedVersions[index + 1]
 }

@@ -17,7 +17,7 @@ inputs:
     description: "The Vulkan SDK version to download. Default: latest version."
     required: false
   destination:
-    description: "The installation folder for the Vulkan SDK. Default: see ReadMe."
+    description: "The installation folder for the Vulkan SDK. Default: see Readme."
     required: false
   optional_components:
     description: "Comma-separated list of components to install. See Readme. Default: Only SDK, no optional components."
@@ -25,11 +25,32 @@ inputs:
   install_runtime:
     description: "Windows only. Installs the vulkan runtime (vulkan-1.dll). Default: false."
     required: false
+  install_runtime_only:
+    description: "Windows only. Disables the installation of the Vulkan SDK and installs only runtimes. Default: false."
+    required: false
   cache:
     description: "Cache the Vulkan installation folder. Default: false."
     required: false
+  cache_save_if:
+    description: "Condition for saving the cache. Default: true (save the cache). If false, cache won't be saved, only restored."
+    required: false
   stripdown:
     description: "Reduces the Vulkan SDK size before caching. Default: false."
+    required: false
+  install_swiftshader:
+    description: "Windows only. Installs Google's SwiftShader software rasterizer. Default: false."
+    required: false
+  swiftshader_destination:
+    description: "The installation folder for SwiftShader. Default: see Readme."
+    required: false
+  install_lavapipe:
+    description: "Installs Mesa's Lavapipe software rasterizer. Default: false. On Windows downloads pre-built binaries. On Linux installs via apt (mesa-vulkan-drivers)."
+    required: false
+  lavapipe_destination:
+    description: "The installation folder for Lavapipe. Default: see Readme."
+    required: false
+  github_token:
+    description: "GitHub token for increasing API rate limits. Default: see Readme."
     required: false
 
 outputs:
@@ -39,5 +60,5 @@ outputs:
     description: "Location of the Vulkan SDK"
 
 runs:
-  using: 'node20'
+  using: 'node24'
   main: 'dist/index.js'

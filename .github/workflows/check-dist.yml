@@ -1,7 +1,16 @@
-# `dist/index.js` is a special file in Actions.
-# When you reference an action with `uses:` in a workflow, `index.js` is the code that will run.
-# For our project, we generate this file through a build process from other source files.
-# We need to make sure the checked-in `index.js` actually matches what we expect it to be.
+#
+# SPDX-FileCopyrightText: 2021-2026 Jens A. Koch.
+# SPDX-License-Identifier: MIT
+#
+# This file is part of https://github.com/jakoch/install-vulkan-sdk-action
+
+# This workflow checks the `dist/` directory for uncommitted changes by comparing it with a fresh build from `src/`.
+# `dist/index.js` is a crucial file in GitHub Actions.
+# When an action is referenced using `uses:` in a workflow, `dist/index.js` serves as the entry point.
+# In our project, this file is generated through a build process from `src/*.ts` source files.
+# To maintain consistency, we must ensure that the checked-in `dist/index.js` is always up to date with the source files.
+# This workflow prevents cases where source files are modified but `dist/index.js` is not regenerated.
+
 name: "❔️ Check Dist Folder"
 
 on:
@@ -26,12 +35,12 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
 
-      - name: Setup Node.js v20
-        uses: actions/setup-node@v4
+      - name: Setup Node.js v24
+        uses: actions/setup-node@v6
         with:
-          node-version: '20'
+          node-version: '24'
 
       - name: Install dependencies
         run: npm ci
@@ -49,7 +58,7 @@ jobs:
           fi
 
       # If index.js was different than expected, upload the expected version as an artifact
-      - uses: actions/upload-artifact@v4 # https://github.com/actions/upload-artifact
+      - uses: actions/upload-artifact@v7 # https://github.com/actions/upload-artifact
         if: ${{ failure() && steps.diff.conclusion == 'failure' }}
         with:
           name: dist

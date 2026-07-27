@@ -1,4 +1,5 @@
-FROM node:21-bookworm-slim
+#FROM debian:trixie-slim
+FROM node:24-trixie-slim
 
 ENV DEBIAN_FRONTEND=noninteractive
 
@@ -12,7 +13,7 @@ RUN echo "Packages" && \
     jq \
     grep ripgrep \
     zip unzip xz-utils xzdec \
-    mc && \
+    zsh zsh zsh-autosuggestions zsh-syntax-highlighting && \
     # Cleanup
     apt-get autoremove -y && \
     apt-get clean autoclean && \
@@ -21,7 +22,8 @@ RUN echo "Packages" && \
 RUN echo "Setup npm, node, yarn" && \
 	  # Setup n (Node.js version manager)
     npm install -g n@latest && \
-    n 20.17.0 && \
+    # v24 LTS
+    n 24.15.0 && \
 	  node --version && \
     # Setup npm (Node.js package manager)
     npm install -g npm@latest && \
